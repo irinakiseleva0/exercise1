@@ -1,0 +1,50 @@
+name: Comment updater
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Issue/PR number"
+        required: true
+        type: number
+      text:
+        description: "New comment text"
+        required: true
+        type: string
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      MARKER: "<!-- managed-by-actions:comment-updater -->"
+    steps:
+      - name: Locate previous managed comment (via GitHub API)
+        id: locate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/$REPO/issues/$NUMBER/comments" --paginate \
+            --jq '.[] | select(.body | contains(env.MARKER)) | .id' \
+            | head -n 1 || true)"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Upsert comment
+        uses: peter-evans/create-or-update-comment@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          issue-number: ${{ inputs.target }}
+          comment-id: ${{ steps.locate.outputs.id }}
+          edit-mode: replace
+          body: |
+            <!-- managed-by-actions:comment-updater -->
+            📝 **Updated comment**
+            ${{ inputs.text }}
+
+            _Run:_ ${{ github.run_id }} / _Attempt:_ ${{ github.run_attempt }}
